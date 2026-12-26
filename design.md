@@ -5,9 +5,9 @@
 **BRD Reference:** LV/DEL/BRD/2026-255  
 **Release:** HarvestIQ Phase 1 (v1.0.0)  
 **Phase:** Release 1.0 – Data Foundation and Procurement Analytics  
-**Document Status:** Draft – Pending Client Approval  
+**Document Status:** Revised v1.3 – Ready for Final Client Approval  
 **Prepared by:** HarvestIQ Engineering Team (LogicVeda Technologies)  
-**Document Version:** 1.2  
+**Document Version:** 1.3  
 **Project Timeline:** 21 Dec 2026 – 21 Jan 2027  
 **Last Updated:** 27 December 2026  
 
@@ -28,9 +28,9 @@ The system will organize historical ledger records from `BOGM_sarson_Dec25_Nov26
 
 The resulting platform will help the client understand:
 
-- True effective purchase prices normalized to the standard **42% oil-content basis** (Rule 3) and **8% moisture threshold** (Rule 4), applied universally across every price comparison (including mandi lots versus mill gate purchases).
-- Side-by-side weekly price and volume comparisons between **mill gate** and **mandi** (Bharatpur and Nadbai) procurement channels on a strict **42% oil-content basis** using mill-gate arrival lab test results.
-- Discrepancies between manual munim premium/deduction entries and the agreed 42% oil-basis formula.
+- True effective purchase prices normalized to the standard **42% oil-content basis** (`oil_basis_price_per_qtl = rate_per_qtl / (1 + 0.02 * trunc(oil_pct_clean - 42))`; Rule 3) and **8% moisture weight deduction** (`net_weight_qtl = qty_qtl * (1 - max(0, floor(moisture_pct_clean - 8)) / 100)`; Rule 4), applied to every mustard purchase row in `fact_purchases` and every channel/market price comparison.
+- Side-by-side weekly price and volume comparisons between **mill gate** and **mandi** (Bharatpur and Nadbai) procurement channels on a strict **42% oil-content basis** using the mill-gate arrival lab test results recorded in the same monthly files.
+- Discrepancies between manual munim premium/deduction entries and the agreed 42% oil-basis and 8% moisture formulas.
 - Weekly procurement volume shifts during **government MSP buying weeks** in Bharatpur district.
 - Segregated tracking of **Taramira** purchases (Rule 6) and context-only summary visibility of non-purchase sales entries (`Tel bikri`, `Khal bikri`, `Sale`), kept strictly separate from purchase price analysis.
 - Data completeness, accuracy, and reliability across all twelve monthly files.
@@ -60,7 +60,7 @@ The following objectives define the scope of this release (BRD Section 4 & Secti
 - Column-level data validation and automated cleaning rules.
 - Duplicate, test-record, non-purchase (`Tel bikri`, `Khal bikri`, `Sale` — context only), and `Taramira` isolation.
 - Quantity (`Qtl`) and rate (`INR/Qtl`) standardization.
-- Universal **42% oil-basis normalization** (treating `"nt"` rows as `42%` and flagging them; using actual arrival lab test results for mandi lots) and **8% moisture weight-adjustment** calculations.
+- Universal **42% oil-basis normalization** (`oil_basis_price_per_qtl = rate_per_qtl / (1 + 0.02 * trunc(oil_pct_clean - 42))`, with `"nt"` rows settled at `42%` and flagged, and mandi arrival lab test results from the same monthly files applied directly) and **8% moisture weight-adjustment** calculations with full-point truncation on both oil and moisture.
 - Bharatpur and Nadbai APMC daily market-data integration.
 - Documented SQL analytical data model and measures.
 - Streamlit dashboard (`< 5s` load time on ordinary laptop, mobile responsive).
@@ -80,7 +80,7 @@ The following objectives define the scope of this release (BRD Section 4 & Secti
 ## 2.1 High-Level Data Flow
 
 - **Input files:** Twelve monthly client ledger exports from `BOGM_sarson_Dec25_Nov26.zip` (4,468 raw rows covering December 2025 to November 2026) and public daily modal prices and arrivals for mustard at Bharatpur and Nadbai APMCs sourced from Agmarknet / data.gov.in.
-- **Cleaning steps:** Automated Python/DuckDB scripts inventory and hash raw files without manual edits, parse mixed `TXN_DATE` formats, anonymize farmer PII (`PARTY_NAME`, `MOBILE`) into deterministic `farmer_code` IDs, separate non-purchase sales rows (`Tel bikri`, `Khal bikri`, `Sale`) for context-only reporting and segregate `Taramira` records, isolate exact duplicates and test rows with logged reasons, standardize quantities to quintals (`1 bori = 50 kg`), normalize rates (`< 200` treated as per kg and converted to per quintal), clean `%` strings in `OIL_PCT` and `MOISTURE`, assign `"nt"` (not tested) oil rows to the **42% baseline while flagging them**, and apply actual mill-gate arrival lab results to mandi lots.
+- **Cleaning steps:** Automated Python/DuckDB scripts inventory and hash raw files without manual edits, parse mixed `TXN_DATE` formats, anonymize farmer PII (`PARTY_NAME`, `MOBILE`) into deterministic `farmer_code` IDs, separate non-purchase sales rows (`Tel bikri`, `Khal bikri`, `Sale`) for context-only reporting and segregate `Taramira` records, isolate exact duplicates and test rows with logged reasons, standardize quantities to quintals (`1 bori = 50 kg`), normalize rates (`< 200` treated as per kg and converted to per quintal), clean `%` strings in `OIL_PCT` and `MOISTURE`, assign `"nt"` (not tested) oil rows to the **42% baseline and flag them**, apply the mill-gate arrival lab results recorded in the same files to all mandi lots, and compute `oil_basis_price_per_qtl` on every mustard purchase lot using full-point truncation on both oil and moisture.
 - **Output tables:** Clean Parquet/DuckDB analytical tables (`fact_purchases`, `fact_taramira_purchases`, `dim_farmers`, `dim_buy_points`, `fact_lab_results`, `dim_calendar`, and `fact_public_prices`) alongside `audit_quarantine_rows` and reconciliation logs feeding the Streamlit dashboard, data quality note, and findings report.
 
 ## 2.2 Data Pipeline Architecture
@@ -113,7 +113,7 @@ Apply documented transformations in code (Annexure A.3):
 - Replace `PARTY_NAME` and `MOBILE` with deterministic `farmer_code` hashes so zero PII enters clean tables, logs, or reports (R11, Annexure A.4).
 - Convert `QTY` using `UNIT` (`Qtl`, `Bori`, `Kg`) into `qty_qtl` (`1 bori = 50 kg = 0.5 qtl`; Rule 1).
 - Normalize `RATE` into `rate_per_qtl` (`RATE < 200` multiplied by `100`; Rule 2).
-- Strip `%` symbols and standardize `OIL_PCT`—treating `"nt"` rows as **`42.0%` baseline and flagging them** (`oil_status = 'NOT_TESTED'`, `is_nt_defaulted = TRUE`)—and using the arrival lab test results recorded in the same files for mandi lots (DEC-02, DEC-03).
+- Strip `%` symbols and standardize `OIL_PCT`—assigning `"nt"` (and blank) rows to **`42.0%` baseline and flagging them** (`oil_status = 'NOT_TESTED'`, `is_nt_oil_defaulted = TRUE`)—and using the mill-gate arrival lab test results recorded in the same monthly files for all mandi lots (DEC-02, DEC-03).
 - Route non-purchase sales rows (`Tel bikri`, `Khal bikri`, `Sale` — context only), exact duplicates, test rows, and invalid rows into `audit_quarantine_rows` with explicit disposition reasons (R2, R4, DEC-04).
 - Segregate `Taramira` lots into `fact_taramira_purchases` (Rule 6).
 
@@ -123,7 +123,7 @@ Import daily Bharatpur and Nadbai APMC mustard modal prices and arrivals into `f
 
 **Stage 6 – Analytical Data Modelling**
 
-Build the documented SQL star-schema tables and analytical views in DuckDB over Parquet (`fact_purchases`, `dim_farmers`, `dim_buy_points`, `fact_lab_results`, `dim_calendar`, `fact_public_prices`), enforcing the **42% oil-basis price normalization** across every price comparison (Rule 3, DEC-01), 8% moisture weight adjustment (Rule 4), and official Bharatpur district MSP buying week flags (Rule 5).
+Build the documented SQL star-schema tables and analytical views in DuckDB over Parquet (`fact_purchases`, `dim_farmers`, `dim_buy_points`, `fact_lab_results`, `dim_calendar`, `fact_public_prices`), computing `oil_basis_price_per_qtl = rate_per_qtl / (1 + 0.02 * trunc(oil_pct_clean - 42))` on every mustard purchase row in `fact_purchases` (Rule 3, DEC-01), applying 8% moisture weight adjustment with full-point truncation on both oil and moisture (Rule 4, DEC-06), and tagging official Bharatpur district MSP buying weeks (Rule 5).
 
 **Stage 7 – Reporting and Visualization**
 
@@ -208,7 +208,7 @@ The data model separates file auditing, quarantined exceptions, dimension tables
 
 ## 4.3 Clean Mustard Purchases Fact – `fact_purchases`
 
-**Purpose:** Store validated, standardized mustard seed (`Sarson` / `Rai` / `Mustard`) procurement transactions for analytical processing (R9).
+**Purpose:** Store validated, standardized mustard seed (`Sarson` / `Rai` / `Mustard`) procurement transactions for analytical processing (R9). Every purchase lot in `fact_purchases` carries its standardized 42% oil-basis price (`oil_basis_price_per_qtl`).
 
 | Column | Type | Description |
 | :--- | :--- | :--- |
@@ -222,10 +222,13 @@ The data model separates file auditing, quarantined exceptions, dimension tables
 | `raw_qty` | DOUBLE | Original quantity preserved for audit |
 | `raw_unit` | VARCHAR | Original unit (`Qtl`, `Bori`, `Kg`) |
 | `qty_qtl` | DOUBLE | Standardized gross quantity in quintals (`1 bori = 0.5 qtl`; Rule 1) |
-| `net_weight_qtl` | DOUBLE | Moisture-adjusted payable weight in quintals (Rule 4: `-1%` per full `% > 8%`) |
+| `net_weight_qtl` | DOUBLE | Moisture-adjusted payable weight: `qty_qtl * (1 - max(0, floor(moisture_pct_clean - 8)) / 100)` (Rule 4) |
 | `raw_rate` | DOUBLE | Original recorded rate preserved for audit |
 | `rate_per_qtl` | DOUBLE | Standardized rate per quintal (`RATE < 200` multiplied by 100; Rule 2) |
-| `oil_basis_price_per_qtl` | DOUBLE | Effective price normalized to **42% oil content** (Rule 3; `"nt"` defaulted to 42% & flagged per DEC-02) |
+| `oil_pct_clean` | DOUBLE | Standardized lab oil % (`42.0` when `"nt"` or blank per DEC-02; arrival lab test used for mandi lots per DEC-03) |
+| `oil_points_from_42` | INTEGER | Full percentage points from 42%: `trunc(oil_pct_clean - 42)` (Rule 3, DEC-06) |
+| `oil_adjustment_factor` | DOUBLE | Multiplier: `1 + (0.02 * oil_points_from_42)` (Rule 3, DEC-01) |
+| `oil_basis_price_per_qtl` | DOUBLE | Effective 42% oil-basis purchase price: `rate_per_qtl / oil_adjustment_factor` (Rule 3, DEC-01) |
 | `is_nt_oil_defaulted` | BOOLEAN | `TRUE` when `OIL_PCT` was `"nt"` or blank and assigned `42%` baseline (DEC-02) |
 | `recorded_amount` | DOUBLE | Ledger settlement amount (if present in source columns) |
 | `expected_rule3_amount` | DOUBLE | Recomputed settlement amount under Rule 3 & Rule 4 for audit (R17) |
@@ -287,16 +290,17 @@ The data model separates file auditing, quarantined exceptions, dimension tables
 
 ## 4.8 Lab Results Fact – `fact_lab_results`
 
-**Purpose:** Store standardized oil content and moisture measurements per purchase lot (for both mill gate and mandi lots tested on arrival; DEC-03), flag `"nt"` rows defaulted to `42%` (DEC-02), and flag Rule 3 audit variances (R9, R16, R17).
+**Purpose:** Store standardized oil content and moisture measurements per purchase lot (for both mill gate and mandi lots tested on arrival; DEC-03), flag `"nt"` rows defaulted to `42%` (DEC-02), record full-point truncations on both oil and moisture (DEC-06), and flag Rule 3 audit variances (R9, R16, R17).
 
 | Column | Type | Description |
 | :--- | :--- | :--- |
 | `txn_no` | VARCHAR | Primary key & foreign key to `fact_purchases` / `fact_taramira_purchases` |
-| `oil_pct_raw` | VARCHAR | Raw `OIL_PCT` string (`42`, `41%`, `"nt"`, blank) |
+| `oil_pct_raw` | VARCHAR | Raw `OIL_PCT` string (`42`, `41%`, `42.5`, `"nt"`, blank) |
 | `oil_pct_clean` | DOUBLE | Standardized numeric oil percentage (`42.0` when `"nt"` or blank per DEC-02) |
 | `oil_status` | VARCHAR | `TESTED` or `NOT_TESTED` (`"nt"` / blank flagged per DEC-02) |
-| `moisture_pct_raw` | VARCHAR | Raw `MOISTURE` string (`6`, `8%`, blank) |
+| `moisture_pct_raw` | VARCHAR | Raw `MOISTURE` string (`6`, `6.5`, `8%`, blank) |
 | `moisture_pct_clean` | DOUBLE | Standardized numeric moisture percentage |
+| `moisture_points_above_8` | INTEGER | Full percentage points above 8%: `max(0, floor(moisture_pct_clean - 8))` (DEC-06) |
 | `grade_clean` | VARCHAR | Standardized oil grade (`HIGH_OIL`, `STANDARD_42`, `LOW_OIL`, `UNSPECIFIED`) |
 | `rule3_variance_flag` | BOOLEAN | `TRUE` if ledger premium/deduction differs from Rule 3 calculation (R17) |
 | `rule3_variance_inr` | DOUBLE | Rupee difference between ledger amount and expected Rule 3 amount |
@@ -373,30 +377,32 @@ All rates are normalized to **Rupees per quintal (`INR/Qtl`)**:
 - If `RATE < 200` → `rate_per_qtl = RATE * 100.0` *(recorded per kg, e.g., `58.55` → `5,855.00 INR/Qtl`)*
 - If `RATE >= 200` → `rate_per_qtl = RATE` *(already recorded per quintal, e.g., `5,870.00 INR/Qtl`)*
 
-## 6.3 Moisture Weight Deduction (`net_weight_qtl`) – Business Rule 4
+## 6.3 Moisture Weight Deduction (`net_weight_qtl`) – Business Rule 4 & DEC-06
 
 - Base moisture threshold is **8%**.
+- Per Rule 4 ("each full percentage point above 8%"), half-point moisture readings (such as `6.5%` or `8.5%`) are truncated (`floor`) to full percentage points (DEC-06).
 - For `moisture_pct_clean > 8.0`, deduct **1% of weight** for each full percentage point above 8%:
   \[\text{Moisture Deduction \%} = \max\left(0,\ \lfloor \text{moisture\_pct\_clean} - 8 \rfloor\right)\]
   \[\text{net\_weight\_qtl} = \text{qty\_qtl} \times \left(1 - \frac{\text{Moisture Deduction \%}}{100}\right)\]
 
-## 6.4 42% Oil-Basis Price (`oil_basis_price_per_qtl`) – Business Rule 3, R12 & DEC-01–03
+## 6.4 42% Oil-Basis Purchase Price (`oil_basis_price_per_qtl`) – Business Rule 3, R12 & DEC-01–03, DEC-06
 
-Every price comparison—including mandi lots versus mill gate purchases and comparisons against Bharatpur/Nadbai APMC modal prices—uses the **42% standard oil content basis** (DEC-01):
+Every mustard purchase lot in `fact_purchases` is normalized to the **42% standard oil content basis** so that every price comparison (including mandi lots versus mill gate purchases and comparisons against Bharatpur/Nadbai APMC modal prices) uses the exact same 42% oil-basis price (DEC-01):
 
-- Each full percentage point above or below `42%` adjusts the base price by **± 2%**:
+- Per Rule 3 ("each full percentage point above or below 42%"), half-point oil readings (such as `40.5%` or `42.5%`) are truncated (`trunc`) to full percentage points (DEC-06):
   \[\text{Oil Points Diff} = \text{trunc}(\text{oil\_pct\_clean} - 42)\]
+- Each full percentage point above or below `42%` adjusts the price by **± 2%**:
   \[\text{Oil Adjustment Factor} = 1 + (0.02 \times \text{Oil Points Diff})\]
   \[\text{oil\_basis\_price\_per\_qtl} = \frac{\text{rate\_per\_qtl}}{\text{Oil Adjustment Factor}}\]
-- **`"nt"` (Not Tested) Handling (DEC-02):** Rows where `OIL_PCT` is `"nt"` (or blank) are assigned `oil_pct_clean = 42.0` (`Oil Adjustment Factor = 1.00`, so `oil_basis_price_per_qtl = rate_per_qtl`) and flagged with `is_nt_oil_defaulted = TRUE` / `oil_status = 'NOT_TESTED'`.
-- **Mandi Lots Lab Results (DEC-03):** Mandi lots were tested on arrival at the mill, and their lab results in the same monthly files are used directly in the formula above (never treated as untested).
-- *Worked Example (Verification for Acceptance #3):* If a lot with `41%` oil (`-1` full point below 42%) is bought at `5,855 INR/Qtl`, the adjustment factor is `1 + 0.02 * (-1) = 0.98`, giving an equivalent 42%-oil basis price of `5,855 / 0.98 = 5,974.49 INR/Qtl`.
+- **`"nt"` (Not Tested) Handling (DEC-02):** Rows where `OIL_PCT` is `"nt"` (or blank) are assigned `oil_pct_clean = 42.0` (`Oil Points Diff = 0`, `Oil Adjustment Factor = 1.00`, so `oil_basis_price_per_qtl = rate_per_qtl`) and flagged with `is_nt_oil_defaulted = TRUE` and `oil_status = 'NOT_TESTED'`.
+- **Mandi Lots Lab Results (DEC-03):** Mandi lots were tested on arrival at the mill, and those arrival lab results from the same monthly files are used directly in the formula above (never treated as untested).
+- *Worked Example (Verification for Acceptance #3):* If a lot with `41%` oil (`-1` full point below 42%) is bought at `5,855 INR/Qtl`, the adjustment factor is `1 + 0.02 * (-1) = 0.98`, giving an equivalent 42%-oil basis purchase price of `5,855 / 0.98 = 5,974.49 INR/Qtl`. If a lot has `42.5%` oil, `trunc(42.5 - 42) = 0`, so `Oil Adjustment Factor = 1.00` and `oil_basis_price_per_qtl = rate_per_qtl`.
 
 ## 6.5 Paid vs. Market Price Spread (`spread_vs_bharatpur_qtl`) – R12 & DEC-01
 
 \[\text{spread\_vs\_bharatpur\_qtl} = \text{Volume-Weighted Avg } (\text{oil\_basis\_price\_per\_qtl}) - \text{Bharatpur Modal Price per Qtl}\]
 
-- Computed daily and weekly on matching dates where Bharatpur APMC market data exists, strictly on the **42% oil basis**.
+- Computed daily and weekly on matching dates where Bharatpur APMC market data exists, strictly using `oil_basis_price_per_qtl` from `fact_purchases`.
 - A **negative** spread confirms the mill procured equivalent 42%-oil seed cheaper than the Bharatpur mandi modal price.
 
 ## 6.6 Weekly Gate vs. Mandi Comparison – R13, DEC-01 & DEC-03
@@ -418,7 +424,7 @@ Every price comparison—including mandi lots versus mill gate purchases and com
 
 ---
 
-# 7. Data Quality and Validation Checks
+# 7. Data Quality, Validation Checks & Project Risks
 
 Automated validation rules (`pandera` + SQL assertions) execute on every pipeline run. Per **R3**, any failed hard validation check halts execution immediately with a clear error message.
 
@@ -437,7 +443,7 @@ Automated validation rules (`pandera` + SQL assertions) execute on every pipelin
 - **`VARIETY`:** Map `Sarson`, `Mustard`, `Rai`, `SARSO` to `fact_purchases`; route `Taramira`, `Tara` to `fact_taramira_purchases` (Rule 6).
 - **`QTY` & `UNIT`:** Verify `QTY > 0` and `UNIT IN ('Qtl', 'Bori', 'Kg')`.
 - **`RATE`:** Verify `RATE > 0` and post-conversion `rate_per_qtl >= 200` within plausible market bounds (`2,000 – 15,000 INR/Qtl`).
-- **`OIL_PCT`:** Strip `%`, parse numeric values within plausible physical bounds (`25.0% – 55.0%`), and default `"nt"` / blank rows to `42.0%` while flagging them (`NOT_TESTED`; DEC-02). Verify mandi lots have valid arrival lab test entries (DEC-03).
+- **`OIL_PCT`:** Strip `%`, parse numeric values within plausible physical bounds (`25.0% – 55.0%`), and assign `"nt"` / blank rows to `42.0%` while flagging them (`NOT_TESTED`; DEC-02). Verify mandi lots use their mill-arrival lab test results recorded in the same files (DEC-03).
 - **`MOISTURE`:** Strip `%`, parse numeric values within plausible bounds (`0.0% – 30.0%`).
 
 ## 7.3 Duplicate & Test Row Detection (R4)
@@ -454,6 +460,16 @@ Automated validation rules (`pandera` + SQL assertions) execute on every pipelin
 - Verify Bharatpur and Nadbai APMC records cover `2025-12-01` to `2026-11-30`.
 - Verify modal prices are in `INR/Qtl` matching client standardized units (R8).
 - Log missing dates (sundays, mandi holidays, reporting gaps) explicitly in `fact_public_prices` (`is_market_missing = TRUE`) and summarize them in the Data Quality Note without silent interpolation.
+
+## 7.6 Technical Risks & Mitigations
+
+*(Note: `"nt"` oil-row treatment and mandi arrival lab-test usage are settled client rules per DEC-02 and DEC-03 and are not open risks.)*
+
+| Risk | Impact | Mitigation |
+| :--- | :--- | :--- |
+| **Schema or column-name drift across the 12 monthly files** | Pipeline ingestion failure or misread fields | Per-file schema validation in `schema_checks.py` with explicit column mapping and row-count reconciliation assertions across all 12 files |
+| **APMC market holiday or reporting gaps in Agmarknet / data.gov.in** | Distorted daily/weekly market averages if treated as zero | Explicit `is_market_missing = TRUE` holiday flags without silent interpolation; daily comparisons matched strictly on trading days |
+| **Optional column absence (e.g., village or payment date) for Should-Have measures (R15, R18)** | Inability to compute days-to-pay or village oil rankings | Core Must-Have tables (`fact_purchases`, `fact_lab_results`, `fact_public_prices`) remain unaffected; optional views gracefully report availability |
 
 ---
 
@@ -475,7 +491,7 @@ The Streamlit dashboard is designed for the MD's morning procurement review duri
 2. **Paid Price vs. Market (42% Oil Basis – R12 & DEC-01):** Time-series comparison of mill effective 42%-oil price against Bharatpur and Nadbai modal prices, plus raw vs. oil-adjusted price impact.
 3. **Gate vs. Mandi Weekly Comparison (42% Oil Basis – R13, DEC-01 & DEC-03):** Weekly side-by-side comparison of mill gate vs. mandi purchase volumes (`Qtl`) and 42%-oil prices (`INR/Qtl`).
 4. **MSP Buying Weeks Volume Impact (R14):** Weekly procurement volume chart with shaded bands highlighting government MSP buying weeks in Bharatpur district and source citations.
-5. **Oil Content, Moisture, Taramira & Context Summary (R16, Rule 6 & DEC-02/04):** Oil content distribution across lots (showing flagged `"nt"` rows defaulted to 42%), Rule 3 discrepancy summary count for the Accountant, a separate summary card for `Taramira` purchases, and a **context-only** reference summary of `Tel bikri` / `Khal bikri` sales kept strictly separate from purchase prices.
+5. **Oil Content, Moisture, Taramira & Context Summary (R16, Rule 6 & DEC-02/04):** Oil content distribution across lots (showing flagged `"nt"` rows assigned to 42%), Rule 3 discrepancy summary count for the Accountant, a separate summary card for `Taramira` purchases, and a **context-only** reference summary of `Tel bikri` / `Khal bikri` sales kept strictly separate from purchase prices.
 
 ## 8.3 Dashboard Data & Privacy Rules
 
@@ -493,7 +509,7 @@ Per BRD Section 7.6 and Annexure A.5, Release v1.0.0 (due 21 Jan 2027) delivers:
 2. **Design Document (`design.md`):** This document, approved in writing by the client before proceeding past the first data slice.
 3. **Streamlit Dashboard:** Deployed on the test server and runnable locally via one command (`make dashboard`).
 4. **Findings Report (`<= 6` pages – R20):** Concise executive report answering the MD's and Purchase Director's core questions, with every finding traced to a specific SQL table.
-5. **Data Quality Note (`data_quality_note.md` – R21):** Complete accounting of all 4,468 rows, schema anomalies, duplicate/test rows removed, `"nt"` rows defaulted to 42% and flagged, and Agmarknet missing market days.
+5. **Data Quality Note (`data_quality_note.md` – R21):** Complete accounting of all 4,468 rows, schema anomalies, duplicate/test rows removed, `"nt"` rows assigned to 42% and flagged, and Agmarknet missing market days.
 6. **Run Logs & Release Note:** Automated validation logs for all 12 monthly files plus an 8-minute demo walkthrough video.
 
 ---
@@ -575,7 +591,7 @@ Every acceptance criterion in BRD Section 12 is mapped to an automated test:
 
 1. **Monthly Row Reconciliation (Acceptance #1):** `test_reconciliation` verifies every monthly file's row count equals `loaded + taramira + quarantined` with a documented reason for each excluded row.
 2. **Rate Conversion Accuracy (Acceptance #2):** `test_rate_rule2` verifies 100% of rows with `RATE < 200` are multiplied by 100 and all output rates are `INR/Qtl`.
-3. **Hand-Calculated Oil-Basis Match (Acceptance #3):** `test_oil_basis_worked_example` verifies a reference day's 42% oil-basis calculation against an exact hand-worked calculation (including `"nt"` defaulted to 42% & flagged).
+3. **Hand-Calculated Oil-Basis Match (Acceptance #3):** `test_oil_basis_worked_example` verifies a reference day's 42% oil-basis calculation against an exact hand-worked calculation (including `"nt"` assigned to 42% & flagged and half-point truncation on both oil and moisture).
 4. **MSP Weeks & Sources (Acceptance #4):** `test_msp_metadata` verifies every `is_msp_buying_week = TRUE` flag includes a non-empty official government source reference.
 5. **Clean-Machine Idempotency (Acceptance #5):** `test_idempotency` runs `make build` twice consecutively in a clean Docker container and asserts identical Parquet checksums and row counts.
 6. **Zero PII Exposure (Acceptance #6):** `test_no_pii` scans all output Parquet tables, logs, and Markdown reports to confirm zero farmer names or phone numbers appear outside `data/raw/`.
@@ -606,10 +622,10 @@ Aligned with BRD Section 13 timeline:
 ## 13. Team List of Questions for Client
 
 ### 13.1 Business Rules & Lab Data
-1. When `OIL_PCT` has `"nt"` (not tested) or a blank space, should we exclude those rows from the 42% oil-basis price averages, or assume they had `42%` standard oil? *(Resolved in DEC-02: Treat `"nt"` rows as 42% and flag them.)*
-2. For decimal values like `40.5` and `42.5` in `OIL_PCT` and `6.5` in `MOISTURE`, should half-points be rounded down to the nearest full percentage point (for example, `42.5%` treated as `42%` with no half-point adjustment)? *(Recorded in DEC-06.)*
-3. When mustard is purchased from Bharatpur and Nadbai mandis and brought to the mill, is its oil content tested at the mill gate, or should untested mandi lots follow the same rule as `"nt"` rows? *(Resolved in DEC-03: Mandi lots were tested on arrival at the mill; use their lab results from the same file.)*
-4. Should non-purchase sales entries (`Tel bikri`, `Khal bikri`, `Sale`) remain completely excluded from the Release v1.0.0 procurement tables, or should their totals be shown in a separate reference-only summary box? *(Resolved in DEC-04: Do not mix oil and cake sales into purchase price analysis; context only.)*
+1. When `OIL_PCT` has `"nt"` (not tested) or a blank space, should we exclude those rows from the 42% oil-basis price averages, or assume they had `42%` standard oil? *(Settled in DEC-02: Use 42% and flag.)*
+2. For decimal values like `40.5` and `42.5` in `OIL_PCT` and `6.5` in `MOISTURE`, should half-points be rounded down to the nearest full percentage point (for example, `42.5%` treated as `42%` with no half-point adjustment)? *(Recorded in DEC-06: Full-point truncation applied to both oil and moisture.)*
+3. When mustard is purchased from Bharatpur and Nadbai mandis and brought to the mill, is its oil content tested at the mill gate, or should untested mandi lots follow the same rule as `"nt"` rows? *(Settled in DEC-03: Mandi lots were tested on arrival at the mill; use their arrival lab results from the same file.)*
+4. Should non-purchase sales entries (`Tel bikri`, `Khal bikri`, `Sale`) remain completely excluded from the Release v1.0.0 procurement tables, or should their totals be shown in a separate reference-only summary box? *(Settled in DEC-04: Do not mix oil and cake sales into purchase price analysis; context only.)*
 5. When comparing manual munim entries in the ledger against the automated 42% oil-basis formula, is a **₹1.00** difference per lot the right threshold for flagging a discrepancy? *(Recorded in DEC-07.)*
 6. Are there any specific local mandi or procurement centre dates (such as NAFED or Rajfed centres in Bharatpur and Nadbai) that Braj Oil tracks as MSP competition weeks in addition to official state dates?
 
@@ -638,13 +654,13 @@ Aligned with BRD Section 13 timeline:
 | --- | --- |
 | Document | HarvestIQ Release v1.0.0 Design Document (`design.md`) |
 | BRD Reference | `LV/DEL/BRD/2026-255` |
-| Version | 1.2 |
+| Version | 1.3 |
 | Prepared date | 26 December 2026 |
 | Team client questions sent | Yes — covering BRD, 12 monthly files, and report formats (Section 13) |
-| Sent to client date | `26 December 2026` (Initial v1.1); `27 December 2026` (Revised v1.2 with Decision Log) |
+| Sent to client date | `26 December 2026` (v1.1); `27 December 2026` (v1.2 & v1.3 final revisions) |
 | Client contact | Pooja Garg, Director, Purchase (Braj Oil and General Mills Pvt. Ltd.) |
 | Client approval date | Pending |
-| Approval status | Revised per client instructions; awaiting final written approval / OK |
+| Approval status | Revised v1.3 per client instructions; awaiting final written approval / OK |
 | Build beyond first data slice | **PAUSED** until written approval is received |
 
 ## Change History
@@ -653,14 +669,15 @@ Aligned with BRD Section 13 timeline:
 | :--- | :--- | :--- |
 | 1.0 | 26 December 2026 | Initial technical design document prepared from BRD v1.0 for client review |
 | 1.1 | 26 December 2026 | Added complete Team List of Questions sent to client covering BRD rules, the 12 monthly ledger files, and report/dashboard formats (Section 13) |
-| 1.2 | 27 December 2026 | Incorporated Pooja Garg's 5 review directives: universal 42% oil basis across all price comparisons, `"nt"` rows treated as 42% and flagged, mandi arrival lab results used directly, oil/cake sales restricted to context only, and added Section 16 Decision Log |
+| 1.2 | 27 December 2026 | Incorporated Pooja Garg's initial review directives and added Section 16 Decision Log |
+| 1.3 | 27 December 2026 | Stated exact 42% oil-basis purchase price formula (`oil_basis_price_per_qtl = rate_per_qtl / (1 + 0.02 * trunc(oil_pct_clean - 42))`) in `fact_purchases` and Section 6.4; removed `"nt"` and mandi arrival lab tests from open risks; explicitly confirmed full-point truncation applies to both oil and moisture in Section 6 and Decision Log (`DEC-06`) |
 
 ## Client Approval Record
 
 * **Client representative:** Pooja Garg (Director, Purchase – Braj Oil and General Mills Pvt. Ltd.)
-* **Approval decision:** Pending final written OK after v1.2 updates
+* **Approval decision:** Pending final written OK after v1.3 updates
 * **Approval date:** Pending
-* **Written authorization reference / comments:** Client review received 26/27 Dec 2026 requesting universal 42% oil basis, `"nt"` = 42% flagged, mandi lab results used directly, sales as context only, and formal Decision Log (all recorded in Section 16)
+* **Written authorization reference / comments:** Client review received 27 Dec 2026 confirming Points 1–4 and requesting explicit 42% purchase-price formula in `fact_purchases`, removal of `"nt"` and mandi lab tests as open risks, and explicit confirmation of full-point truncation for both oil and moisture (all updated in v1.3)
 
 ---
 
@@ -681,12 +698,12 @@ Each of the four team members owns one core technical area—with active members
 
 | Decision ID | Date | Topic | Recorded Rule / Assumption | Authority / Source |
 | :--- | :--- | :--- | :--- | :--- |
-| **DEC-01** | 27 Dec 2026 | Universal 42% Oil Basis | Every price comparison in the pipeline, dashboard, and findings report—including mandi lots vs. mill gate purchases and Bharatpur/Nadbai APMC modal price spreads—uses the standardized **42% oil basis** (`±2%` per full percentage point). | Pooja Garg (Client Directive #1) |
-| **DEC-02** | 27 Dec 2026 | `"nt"` (Not Tested) Oil Rows | Rows marked `"nt"` (or blank) in `OIL_PCT` are assigned the **42.0% standard baseline** (`oil_factor = 1.00`, `oil_basis_price_per_qtl = rate_per_qtl`) and explicitly flagged (`is_nt_oil_defaulted = TRUE`, `oil_status = 'NOT_TESTED'`). | Pooja Garg (Client Directive #2) |
-| **DEC-03** | 27 Dec 2026 | Mandi Lot Arrival Lab Results | Mandi lots were tested on arrival at the mill, and those lab test results are in the same monthly files; they are used directly in 42% oil-basis calculations and never treated as untested. | Pooja Garg (Client Directive #3) |
-| **DEC-04** | 27 Dec 2026 | Oil & Cake Sales (`Tel bikri`, `Khal bikri`) | Non-purchase sales entries (`Tel bikri`, `Khal bikri`, `Sale`) are never mixed into purchase price or procurement calculations; they are isolated and shown for **context only**. | Pooja Garg (Client Directive #4) |
+| **DEC-01** | 27 Dec 2026 | Universal 42% Oil Basis & Purchase Price Formula | Every mustard purchase row in `fact_purchases` is normalized to the 42% oil basis via `oil_basis_price_per_qtl = rate_per_qtl / (1 + 0.02 * trunc(oil_pct_clean - 42))`, and every price comparison (mandi vs. mill gate and Bharatpur/Nadbai APMC modal spreads) uses this 42% basis. | Pooja Garg (Client Directive) |
+| **DEC-02** | 27 Dec 2026 | `"nt"` (Not Tested) Oil Rows (Settled) | Rows marked `"nt"` (or blank) in `OIL_PCT` are assigned `42.0%` (`oil_adjustment_factor = 1.00`, `oil_basis_price_per_qtl = rate_per_qtl`) and flagged (`is_nt_oil_defaulted = TRUE`, `oil_status = 'NOT_TESTED'`). Settled rule; not an open risk. | Pooja Garg (Client Directive) |
+| **DEC-03** | 27 Dec 2026 | Mandi Lot Arrival Lab Results (Settled) | Mandi lots were tested on arrival at the mill, and those arrival lab test results are in the same monthly files; they are used directly in `oil_basis_price_per_qtl` and never treated as untested or listed as a risk. | Pooja Garg (Client Directive) |
+| **DEC-04** | 27 Dec 2026 | Oil & Cake Sales (`Tel bikri`, `Khal bikri`) | Non-purchase sales entries (`Tel bikri`, `Khal bikri`, `Sale`) are never mixed into purchase price or procurement calculations; they are isolated and shown for **context only**. | Pooja Garg (Client Directive) |
 | **DEC-05** | 27 Dec 2026 | Ledger Abbreviations (`PUR`, `Tara`) | `PUR` in `TYPE` is standardized as a valid mustard purchase alongside `Kharid` and `Purchase`; `Tara` in `VARIETY` is grouped with `Taramira` in `fact_taramira_purchases` (Rule 6). | Team Working Assumption |
-| **DEC-06** | 27 Dec 2026 | Full Percentage Point Truncation | Per Rules 3 and 4 ("each full percentage point"), half-point lab readings (`40.5`, `42.5` oil; `6.5` moisture) are truncated to full percentage points (`trunc` / `floor`) without half-point adjustments. | Team Working Assumption |
+| **DEC-06** | 27 Dec 2026 | Full-Point Truncation for Both Oil and Moisture | Per Rule 3 and Rule 4 ("each full percentage point"), half-point lab readings are truncated to full percentage points for **both oil** (`trunc(oil_pct_clean - 42)`, e.g., `42.5%` → `42%`) **and moisture** (`floor(moisture_pct_clean - 8)`, e.g., `6.5%` → `6%`, `8.5%` → `8%`), with zero half-point adjustments. | Pooja Garg & Team Decision Log |
 | **DEC-07** | 27 Dec 2026 | Munim Settlement Audit Threshold | Lots where recorded ledger settlement amounts diverge from the automated Rule 3 / Rule 4 formula by more than `INR 1.00` are flagged in `audit_rule3_discrepancies` for Accountant review. | Team Working Assumption |
 | **DEC-08** | 27 Dec 2026 | APMC Holiday & Missing Day Handling | Missing public APMC records on Sundays, mandi holidays, or reporting gaps are explicitly flagged (`is_market_missing = TRUE`) and documented without silent price interpolation. | Team Working Assumption |
 
@@ -695,4 +712,4 @@ Each of the four team members owns one core technical area—with active members
 **End of Document**
 
 *HarvestIQ Phase 1: Data Foundation and Market Analytics | Braj Oil and General Mills Pvt. Ltd., Bharatpur*  
-**DATE OF SEND: 26/12/2026 (v1.1) | 27/12/2026 (v1.2)**
+**DATE OF SEND: 26/12/2026 (v1.1) | 27/12/2026 (v1.2 & v1.3)**
