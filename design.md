@@ -687,8 +687,10 @@ Aligned with BRD Section 13 timeline:
 
 Each of the four team members owns one core technical area—with active members owning the critical data pipeline and market analytics paths and providing backup support across all deliverables:
 
-| **Area** |  |	**Named Owner** |	 | **Role** | |	**Backup Support** |	| **Repository Files Owned** |
-| Loading |	| Teerdhanadh (Active) |	| Primary Owner |	| Mounika	| | src/ingestion/client_loader.py, src/cleaning/ |
-| Validation | | Mounika (Active) |	| Primary Owner |	| Teerdhanadh	| src/validation/, tests/test_validation.py |
-| Market Data | | Paankaj Siingh | | Primary Owner |	| Teerdhanadh	| | src/ingestion/market_loader.py, src/analytics/*.sql |
-| Dashboard | | Shravani Bodkhe |	| Primary Owner | | Teerdhanadh & Mounika |	| dashboard/app.py, reports/ |
+| Area | Named Owner | Role | Backup Support | Repository Files Owned |
+| :--- | :--- | :--- | :--- | :--- |
+| **Loading** | **Teerdhanadh** *(Active)* | Primary Owner | Mounika | `src/ingestion/client_loader.py`, `src/cleaning/` |
+| **Validation** | **Mounika** *(Active)* | Primary Owner | Teerdhanadh | `src/validation/`, `tests/test_validation.py` |
+| **Market Data** | **Paankaj Siingh** | Primary Owner | Teerdhanadh | `src/ingestion/market_loader.py`, `src/analytics/*.sql` |
+| **Dashboard** | **Shravani Bodkhe** | Primary Owner | Teerdhanadh & Mounika | `dashboard/app.py`, `reports/` |
+
