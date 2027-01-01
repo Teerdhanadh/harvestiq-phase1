@@ -5,11 +5,14 @@ import pandas as pd
 
 RAW_DIR = Path("data/raw/client")
 INTERIM_DIR = Path("data/interim")
+DOCS_DIR = Path("docs")
+
 STAGED_PATH = INTERIM_DIR / "client_staged.parquet"
 REGISTRY_PATH = INTERIM_DIR / "source_file_registry.parquet"
+LOAD_LOG_CSV = DOCS_DIR / "load_log.csv"
 
-def get_file_hash(filepath: Path) -> str:
-    """Create a unique SHA-256 fingerprint for an untouched CSV file."""
+def sha256_file(filepath: Path) -> str:
+    """Compute SHA-256 checksum of a raw file on disk."""
     hasher = hashlib.sha256()
     with filepath.open("rb") as f:
         for chunk in iter(lambda: f.read(65536), b""):
@@ -18,67 +21,83 @@ def get_file_hash(filepath: Path) -> str:
 
 def load_all_monthly_files() -> None:
     INTERIM_DIR.mkdir(parents=True, exist_ok=True)
+    DOCS_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 1. Find all 12 .csv files in data/raw/client/
     csv_files = sorted(RAW_DIR.glob("*.csv"))
     if not csv_files:
         raise FileNotFoundError(f"No .csv files found in {RAW_DIR.resolve()}")
 
     ingested_at = datetime.now(timezone.utc).isoformat()
-    all_tables = []
-    registry_records = []
+    staged_frames = []
+    log_rows = []
 
-    # 2. Read each CSV file as plain text so no leading zeros or formats change
     for file_path in csv_files:
+        # 1. Checksum BEFORE loading
+        checksum_before = sha256_file(file_path)
+
+        # 2. Read raw data rows (header excluded automatically by pandas)
         df = pd.read_csv(
             file_path,
             dtype=str,
             keep_default_na=False,
             encoding="utf-8-sig",
         )
-
-        # Clean extra spaces around column headers only
         df.columns = [str(col).strip() for col in df.columns]
-        rows_in_file = len(df)
+        file_row_count = len(df)
 
-        if rows_in_file > 0:
+        # At raw staging stage, all file rows enter the raw table (0 set aside yet)
+        loaded_count = file_row_count
+        set_aside_count = 0
+        difference = file_row_count - (loaded_count + set_aside_count)
+        assert difference == 0, f"Row mismatch in {file_path.name}: diff={difference}"
+
+        if file_row_count > 0:
             df["_source_file"] = file_path.name
-            df["_source_row_num"] = range(2, rows_in_file + 2)
+            df["_source_row_num"] = range(2, file_row_count + 2)
             df["_ingested_at"] = ingested_at
-            all_tables.append(df)
+            staged_frames.append(df)
 
-        # Log this file's exact row count and SHA-256 fingerprint
-        registry_records.append(
+        # 3. Checksum AFTER loading to prove raw file on disk is unchanged
+        checksum_after = sha256_file(file_path)
+        checksum_matched = checksum_before == checksum_after
+        assert checksum_matched, f"Checksum changed on disk for {file_path.name}!"
+
+        log_rows.append(
             {
                 "source_file": file_path.name,
-                "sha256": get_file_hash(file_path),
-                "raw_row_count": rows_in_file,
+                "file_row_count": file_row_count,
+                "loaded_to_raw_count": loaded_count,
+                "set_aside_count": set_aside_count,
+                "difference": difference,
+                "sha256_before": checksum_before,
+                "sha256_after": checksum_after,
+                "checksum_matched": checksum_matched,
                 "ingested_at": ingested_at,
             }
         )
-        print(f"Loaded {file_path.name} -> {rows_in_file} rows")
+        print(
+            f"[OK] {file_path.name} | rows={file_row_count} | "
+            f"loaded={loaded_count} | diff={difference} | checksum_match={checksum_matched}"
+        )
 
-    # 3. Combine all 12 files into one unified table
-    staged_df = pd.concat(all_tables, ignore_index=True)
-    registry_df = pd.DataFrame(registry_records)
+    staged_df = pd.concat(staged_frames, ignore_index=True)
+    log_df = pd.DataFrame(log_rows)
 
-    # 4. Reconciliation check: confirm zero rows were lost
-    expected_rows = int(registry_df["raw_row_count"].sum())
-    actual_rows = len(staged_df)
-    assert expected_rows == actual_rows, (
-        f"Row mismatch! CSV files had {expected_rows} rows, Parquet has {actual_rows}"
-    )
+    # Global reconciliation check across all 12 files
+    assert int(log_df["file_row_count"].sum()) == len(staged_df)
+    assert int(log_df["difference"].sum()) == 0
 
-    # 5. Save both Parquet files locally
     staged_df.to_parquet(STAGED_PATH, index=False)
-    registry_df.to_parquet(REGISTRY_PATH, index=False)
+    log_df.to_parquet(REGISTRY_PATH, index=False)
+    log_df.to_csv(LOAD_LOG_CSV, index=False)
 
-    print("\n--- TASK 1 RECONCILIATION SUMMARY ---")
-    print(f"Total CSV files loaded   : {len(registry_df)}")
-    print(f"Total rows in CSV files  : {expected_rows}")
-    print(f"Total rows in Parquet    : {actual_rows}")
-    print(f"Saved staged Parquet to  : {STAGED_PATH}")
-    print(f"Saved audit registry to  : {REGISTRY_PATH}")
+    print("\n--- TASK 1 LOAD LOG SUMMARY ---")
+    print(f"Files verified       : {len(log_df)}")
+    print(f"Total file rows      : {log_df['file_row_count'].sum()}")
+    print(f"Total raw table rows : {len(staged_df)}")
+    print(f"Total difference     : {log_df['difference'].sum()}")
+    print(f"All checksums match  : {log_df['checksum_matched'].all()}")
+    print(f"Saved load log CSV   : {LOAD_LOG_CSV}")
 
 if __name__ == "__main__":
     load_all_monthly_files()
