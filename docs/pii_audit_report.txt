@@ -1,0 +1,1 @@
+PII AUDIT PASSED: Zero farmer names, phone numbers, or addresses found in docs/, src/, or data/processed/.
