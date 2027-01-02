@@ -1,0 +1,22 @@
+column_name,written_rule,rows_checked,failed_rows,validation_result
+TXN_NO,Required column present and non-null string on load,4468,0,PASS
+TXN_DATE,Not empty; date within 2025-12-01 to 2026-11-30,4468,38,FAIL
+TYPE,Not empty; valid transaction type text,4468,0,PASS
+PARTY_CODE,Required column present and non-null string on load,4468,0,PASS
+PARTY_NAME,Not empty; not a TEST/DUMMY entry,4468,3,FAIL
+MOBILE,10-digit mobile number when provided,4468,0,PASS
+VILLAGE,Required column present and non-null string on load,4468,0,PASS
+VARIETY,Not empty; valid crop variety text,4468,0,PASS
+GRADE,Required column present and non-null string on load,4468,0,PASS
+QTY,Not empty; number only (> 0),4468,0,PASS
+UNIT,"Not empty; allowed unit (QTL, BORI, KG, TONNE)",4468,0,PASS
+RATE,Not empty; number only (> 0),4468,0,PASS
+AMOUNT,Required column present and non-null string on load,4468,0,PASS
+MARKET,Required column present and non-null string on load,4468,0,PASS
+PAY_DATE,Required column present and non-null string on load,4468,0,PASS
+REMARKS,Required column present and non-null string on load,4468,0,PASS
+OIL_PCT,Number only between 25 and 50 when present,4468,1200,FAIL
+MOISTURE,Number only between 0 and 25 when present,4468,674,FAIL
+_source_file,Required column present and non-null string on load,4468,0,PASS
+_source_row_num,Required column present and non-null string on load,4468,4468,FAIL
+_ingested_at,Required column present and non-null string on load,4468,0,PASS

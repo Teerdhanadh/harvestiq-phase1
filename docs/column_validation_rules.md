@@ -1,0 +1,12 @@
+# Monthly Transaction Column Validation Rules (Task 3)
+
+* `TXN_DATE` — Not empty; valid date within procurement period (`2025-12-01` to `2026-11-30`)
+* `TYPE` — Not empty; text value indicating transaction category (e.g., `PURCHASE`, `TEL_BIKRI`)
+* `VARIETY` — Not empty; recognized crop/seed name (e.g., `SARSON`, `TARAMIRA`)
+* `QTY` — Not empty; number only (`> 0`)
+* `UNIT` — Not empty; recognized unit code (`QTL`, `BORI`, `KG`, `TONNE`)
+* `RATE` — Not empty; number only (`> 0`)
+* `OIL_PCT` — Number only when present (`25.0` to `50.0` %)
+* `MOISTURE` — Number only when present (`0.0` to `25.0` %)
+* `PARTY_NAME` — Not empty; text name (not `TEST` or `DUMMY`)
+* `MOBILE` — Digits only (`10` digits when provided)
