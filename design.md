@@ -706,6 +706,7 @@ Each of the four team members owns one core technical area—with active members
 | **DEC-06** | 27 Dec 2026 | Full-Point Truncation for Both Oil and Moisture | Per Rule 3 and Rule 4 ("each full percentage point"), half-point lab readings are truncated to full percentage points for **both oil** (`trunc(oil_pct_clean - 42)`, e.g., `42.5%` → `42%`) **and moisture** (`floor(moisture_pct_clean - 8)`, e.g., `6.5%` → `6%`, `8.5%` → `8%`), with zero half-point adjustments. | Pooja Garg & Team Decision Log |
 | **DEC-07** | 27 Dec 2026 | Munim Settlement Audit Threshold | Lots where recorded ledger settlement amounts diverge from the automated Rule 3 / Rule 4 formula by more than `INR 1.00` are flagged in `audit_rule3_discrepancies` for Accountant review. | Team Working Assumption |
 | **DEC-08** | 27 Dec 2026 | APMC Holiday & Missing Day Handling | Missing public APMC records on Sundays, mandi holidays, or reporting gaps are explicitly flagged (`is_market_missing = TRUE`) and documented without silent price interpolation. | Team Working Assumption |
+| **DEC-09** | 02 Jan 2027 | Village Oil Content Ranking & Phase 1 Scope Trade-Off | Villages are ranked strictly on lots with valid lab `OIL_PCT` readings with sample coverage (`tested_lots / total_lots`) shown per village; blank/unmatched village lots are excluded from ranking and shown in a dashboard banner; team-defined minimum tested-lot threshold (`>= 5`) is displayed on the dashboard; Multi-Mandi Price Spread and Seasonal Trend Drill-Downs move to Phase 1.1. | Pooja Garg (Approved CR, 02 Jan 2027) |
 
 ---
 
